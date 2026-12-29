@@ -1,0 +1,54 @@
+# Stack local do projeto: PostgreSQL (dados) + Airflow (orquestração).
+#
+# Uso:
+#   docker compose up -d          # sobe tudo
+#   http://localhost:8080         # UI do Airflow (admin / admin)
+#   docker compose down           # derruba (mantém os volumes)
+#
+# O Airflow roda em modo standalone (webserver + scheduler + banco de
+# metadados SQLite no mesmo container): suficiente para desenvolvimento e
+# demonstração, sem a complexidade da stack completa de produção.
+# O PostgreSQL é um serviço separado e guarda apenas os dados do pipeline.
+
+services:
+  postgres:
+    image: postgres:16
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-clima}
+      POSTGRES_USER: ${POSTGRES_USER:-clima}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-clima}
+    ports:
+      - "5432:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-clima} -d ${POSTGRES_DB:-clima}"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  airflow:
+    image: apache/airflow:2.9.3
+    command: standalone
+    environment:
+      AIRFLOW__CORE__LOAD_EXAMPLES: "false"
+      # Dentro da rede do compose, o Postgres é acessível pelo nome do serviço.
+      POSTGRES_HOST: postgres
+      POSTGRES_PORT: "5432"
+      POSTGRES_DB: ${POSTGRES_DB:-clima}
+      POSTGRES_USER: ${POSTGRES_USER:-clima}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-clima}
+      _PIP_ADDITIONAL_REQUIREMENTS: "pandas requests sqlalchemy psycopg2-binary"
+    ports:
+      - "8080:8080"
+    volumes:
+      - ./dags:/opt/airflow/dags
+      - ./src:/opt/airflow/project/src
+      - airflow_home:/opt/airflow
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+volumes:
+  pgdata:
+  airflow_home:
